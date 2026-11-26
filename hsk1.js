@@ -109,6 +109,7 @@ function openLesson(id){
   <section class="sec" id="hoibai"><h2><span class="zh">提问</span>Hỏi bài cô giáo</h2>
     <div class="homeask" style="padding-bottom:0">${askBlock(d)}${qaBlock(d)}</div></section>
   </div>`;
+  if(isAdmin()){$$(".exbody",app).forEach(b=>b.classList.remove("locked","hideR"));$(".lhead",app).insertAdjacentHTML("afterend",`<p class="adminnote">👩‍🏫 Đang xem bằng tài khoản quản lý: mọi phần đều mở sẵn (chép chính tả không cần làm bài thi nghe trước). Điểm làm thử không được lưu.</p>`)}
   wireLesson(d);applyPy(app);window.scrollTo(0,0);
 }
 
@@ -386,7 +387,7 @@ function wireRec(d){const inp=$("#recIn");if(!inp)return;renderRecs(d);let url=n
   inp.onchange=()=>{const f=inp.files&&inp.files[0];if(!f)return;file=f;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);
     const a=$("#recAud");a.src=url;a.hidden=false;$("#recSend").hidden=false;$("#recSend").disabled=false;$("#recSend").textContent="Gửi cho cô";
     $("#recName").textContent=`Đã ghi: ${f.name} (${(f.size/1048576).toFixed(1)} MB). Nghe lại rồi bấm Gửi cho cô.`;$(".recbtn").firstChild.textContent="🎙 Ghi lại"};
-  $("#recSend").onclick=async()=>{if(!file)return;const b=$("#recSend");if(file.size>20*1048576){$("#recName").textContent="File lớn quá 20 MB, em ghi ngắn lại nhé.";return}
+  $("#recSend").onclick=async()=>{if(!file)return;if(isAdmin()){$("#recName").textContent="Tài khoản quản lý không gửi bài ghi âm.";return}const b=$("#recSend");if(file.size>20*1048576){$("#recName").textContent="File lớn quá 20 MB, em ghi ngắn lại nhé.";return}
     b.disabled=true;b.textContent="Đang gửi…";
     try{const data=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(",")[1]);r.onerror=no;r.readAsDataURL(file)});
       const j=await api("record",{book:BOOK,lesson:d.id,fname:file.name,mime:file.type,data});
@@ -402,7 +403,7 @@ function lcsDiff(a,b){const n=a.length,m=b.length,D=Array.from({length:n+1},()=>
   const out=[];let i=0,j=0;while(i<n&&j<m){if(a[i]===b[j]){out.push(["k",b[j]]);i++;j++}else if(D[i+1][j]>=D[i][j+1]){out.push(["m",a[i]]);i++}else{out.push(["x",b[j]]);j++}}
   while(i<n)out.push(["m",a[i++]]);while(j<m)out.push(["x",b[j++]]);return {ops:out,hit:D[0][0],total:n}}
 function renderSpeak(d){const box=$("#spk");if(!box)return;
-  const open=!!store.get("exam:"+d.id+"L",null)||!!(progress[d.id]&&progress[d.id].l1);
+  const open=isAdmin()||!!store.get("exam:"+d.id+"L",null)||!!(progress[d.id]&&progress[d.id].l1);
   if(!open){box.innerHTML=`<div class="lockmsg">Phần này mở sau khi em nộp bài thi nghe ở trên, để em không nghe trước đề thi.</div>`;return}
   const n=d.l1.ans.length,parts=["Phần 1 · từ","Phần 2 · hội thoại","Phần 3 · câu"],who={男:"Nam",女:"Nữ",问:"Câu hỏi"};
   const lines=d.tx.map(it=>it.map(l=>{const m=/^(男|女|问)：(.*)$/.exec(l);return m?{w:m[1],t:m[2]}:{w:"",t:l}}));
@@ -469,7 +470,7 @@ function askBlock(d){
     <div class="sendrow"><button class="btn seal" type="button" id="askSend">Gửi cho cô</button><span class="toast" id="askToast"></span></div></div>`}
 function qaBlock(){return `<div class="block"><div class="bhead"><span class="tag">Hỏi đáp</span><div class="grow"><h3>Câu hỏi của em</h3><div class="q">Cô trả lời xong, câu trả lời hiện ở đây.</div></div><button class="btn ghost" type="button" id="qaRefresh">Tải lại</button></div><div class="qa" id="qaList"></div></div>`}
 function wireAsk(){
-  $("#askSend").onclick=async()=>{const m=$("#askMsg").value.trim(),t=$("#askToast");if(!m){t.textContent="Em hãy viết câu hỏi trước nhé.";$("#askMsg").focus();return}
+  $("#askSend").onclick=async()=>{const m=$("#askMsg").value.trim(),t=$("#askToast");if(isAdmin()){t.textContent="Tài khoản quản lý không gửi câu hỏi. Cô trả lời học sinh ở trang quản lý nhé.";return}if(!m){t.textContent="Em hãy viết câu hỏi trước nhé.";$("#askMsg").focus();return}
     const b=$("#askSend");b.disabled=true;t.textContent="Đang gửi…";const ls=$("#askLesson").value,part=$("#askPart").value.trim();
     try{const j=await api("ask",{book:BOOK,lesson:ls?+ls:"",part,message:m});if(!j.ok)throw new Error(j.error);
       $("#askMsg").value="";t.textContent="Đã gửi. Cô trả lời sẽ hiện ở mục Hỏi đáp.";
@@ -496,20 +497,23 @@ async function api(action,payload={}){
 function applyServerProgress(p){const next={};Object.keys(p||{}).forEach(k=>{const [book,les]=k.split(":");if(book!==BOOK)return;next[+les]={};Object.keys(p[k]).forEach(b=>next[+les][b]=[p[k][b][0],p[k][b][1]])});
   store.get("pending",[]).forEach(x=>{const cur=next[x.lesson]&&next[x.lesson][x.part];if(!cur||x.s/x.t>cur[0]/cur[1])(next[x.lesson]=next[x.lesson]||{})[x.part]=[x.s,x.t]});
   progress=next;store.set("progress",progress)}
-async function refreshMe(){if(!AUTH)return;try{const j=await api("me");if(!j.ok)return;ME=j;applyServerProgress(j.progress);
+async function refreshMe(){if(!AUTH)return;if(isAdmin())return checkAdmin();try{const j=await api("me");if(!j.ok)return;ME=j;applyServerProgress(j.progress);
   if(!location.hash||location.hash==="#")home();else{renderQA(qaCtx);const m=/^#bai(\d+)/.exec(location.hash);if(m){const d=L.find(x=>x.id===+m[1]);if(d){renderRecs(d);if(d.kind==="std")renderSpeak(d)}}}}catch(e){}}
 let flushing=false;
-async function flush(){if(flushing||!AUTH)return;flushing=true;
+async function flush(){if(flushing||!AUTH||isAdmin())return;flushing=true;
   try{while(true){const pend=store.get("pending",[]);if(!pend.length)break;const x=pend[0];
     const j=await api("progress",{book:BOOK,lesson:x.lesson,part:x.part,s:x.s,t:x.t});if(!j.ok&&!/không hợp lệ/.test(j.error||""))break;
     const now=store.get("pending",[]);const i=now.findIndex(y=>y.at===x.at&&y.part===x.part&&y.lesson===x.lesson);if(i>=0)now.splice(i,1);store.set("pending",now)}}
   catch(e){}finally{flushing=false}}
 const _saveLocal=saveScore;
-saveScore=function(id,b,s,t){_saveLocal(id,b,s,t);if(!AUTH)return;const pend=store.get("pending",[]);pend.push({lesson:id,part:b,s,t,at:Date.now()});store.set("pending",pend);flush()};
+saveScore=function(id,b,s,t){_saveLocal(id,b,s,t);if(!AUTH||isAdmin())return;const pend=store.get("pending",[]);pend.push({lesson:id,part:b,s,t,at:Date.now()});store.set("pending",pend);flush()};
 setInterval(flush,30000);addEventListener("online",flush);
 function initials(n){const w=String(n||"?").trim().split(/\s+/);return (w[w.length-1]||"?")[0].toUpperCase()}
+const isAdmin=()=>!!(AUTH&&AUTH.admin);
+function setAdminAuth(t){AUTH={admin:true,token:t,user:{name:"Cô giáo",u:"admin",cls:""}};shared.set("auth",AUTH);progress={};store.set("progress",{});try{localStorage.setItem("hsk2admin:token",t)}catch(e){}}
+async function checkAdmin(){try{const j=await api("adminOverview");if(!j.ok)logout(j.error||"Phiên quản lý đã hết hạn, cô đăng nhập lại nhé.")}catch(e){}}
 function showUser(){const u=AUTH&&AUTH.user;$("#umenu").hidden=!u;if(!u)return;$("#uav").textContent=initials(u.name);$("#uname").textContent=u.name;
-  $("#uinfo").innerHTML=`<b>${esc(u.name)}</b>Tên đăng nhập: ${esc(u.u)}${u.cls?" · Lớp "+esc(u.cls):""}`}
+  $("#uinfo").innerHTML=isAdmin()?`<b>Tài khoản quản lý</b>Xem được hết các phần, điểm không lưu`:`<b>${esc(u.name)}</b>Tên đăng nhập: ${esc(u.u)}${u.cls?" · Lớp "+esc(u.cls):""}`;$("#uPw").hidden=isAdmin()}
 $("#ubtn").onclick=e=>{e.stopPropagation();const p=$("#upop");p.hidden=!p.hidden;$("#ubtn").setAttribute("aria-expanded",!p.hidden)};
 document.addEventListener("click",e=>{if(!e.target.closest("#umenu"))$("#upop").hidden=true});
 $("#uOut").onclick=()=>logout();
@@ -521,7 +525,7 @@ $("#uPw").onclick=()=>{$("#upop").hidden=true;const m=document.createElement("di
   $("#pwForm").onsubmit=async e=>{e.preventDefault();$("#pwErr").textContent="Đang lưu…";try{const j=await api("changePassword",{old:$("#pwOld").value,new:$("#pwNew").value});
     if(!j.ok)throw new Error(j.error);m.querySelector(".lbox").innerHTML=`<h1>Xong!</h1><p class="okmsg">Đã đổi mật khẩu. Lần sau em đăng nhập bằng mật khẩu mới.</p><button class="btn seal" type="button">Đóng</button>`;m.querySelector("button").onclick=()=>m.remove()}
     catch(err){$("#pwErr").textContent=err.message||"Lỗi mạng, thử lại nhé."}}};
-function logout(msg){stopExam();AUTH=null;ME={questions:[],records:[]};progress={};
+function logout(msg){if(AUTH&&AUTH.admin){try{localStorage.removeItem("hsk2admin:token")}catch(e){}}stopExam();AUTH=null;ME={questions:[],records:[]};progress={};
   try{Object.keys(localStorage).forEach(k=>{if(/^hsk[12]:(auth|progress|pending|exam:|best:)/.test(k))localStorage.removeItem(k)})}catch(e){}
   showUser();showLogin(msg)}
 function showLogin(msg){location.hash="";$("#lessonSel").hidden=true;
@@ -535,11 +539,13 @@ function showLogin(msg){location.hash="";$("#lessonSel").hidden=true;
   $("#lgEye").onclick=()=>{const i=$("#lgP"),show=i.type==="password";i.type=show?"text":"password";$("#lgEye").textContent=show?"Ẩn":"Hiện";$("#lgEye").setAttribute("aria-label",show?"Ẩn mật khẩu":"Hiện mật khẩu")};
   $("#lgForm").onsubmit=async e=>{e.preventDefault();const b=$("#lgBtn");b.disabled=true;$("#lgErr").textContent="Đang đăng nhập…";
     const cleanU=$("#lgU").value.replace(/^\s*(tên đăng nhập|ten dang nhap)\s*:?/i,"").replace(/\s+/g,"").toLowerCase(),cleanP=$("#lgP").value.replace(/^\s*(mật khẩu|mat khau)\s*:?/i,"").trim();
-    try{const j=await api("login",{u:cleanU,p:cleanP});if(!j.ok)throw new Error(j.error);
+    try{if(cleanU==="admin"){const j=await api("adminLogin",{p:cleanP});if(!j.ok)throw new Error(j.error);setAdminAuth(j.token);showUser();$("#lessonSel").hidden=false;home();return}
+      const j=await api("login",{u:cleanU,p:cleanP});if(!j.ok)throw new Error(j.error);
       AUTH={token:j.token,user:j.user};shared.set("auth",AUTH);progress={};store.set("progress",{});showUser();$("#lessonSel").hidden=false;home();refreshMe()}
     catch(err){$("#lgErr").textContent=err.message==="Failed to fetch"?"Không kết nối được máy chủ. Em kiểm tra mạng rồi thử lại.":(err.message||"Lỗi, thử lại nhé.");b.disabled=false}}}
 
 /* ---------- boot ---------- */
 const setTop=()=>document.documentElement.style.setProperty("--toph",$(".top").offsetHeight+"px");
 setTop();addEventListener("resize",setTop);setPyBtn();showUser();
+if(!AUTH){let t=null;try{t=localStorage.getItem("hsk2admin:token")}catch(e){}if(t){setAdminAuth(t)}}
 if(!AUTH){showLogin()}else{const m=/^#bai(\d+)/.exec(location.hash||"");m?openLesson(+m[1]):home();refreshMe();flush()}
